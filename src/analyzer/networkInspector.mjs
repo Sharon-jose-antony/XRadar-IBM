@@ -3,7 +3,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import { getRegistrableDomain, parseUrlSafely } from './brandDetector.mjs';
 
-const NETWORK_TIMEOUT_MS = 3500;
+const NETWORK_TIMEOUT_MS = 5000;
 
 export function isPrivateOrLocalIp(ip) {
   if (!ip || !net.isIP(ip)) return false;
@@ -141,10 +141,9 @@ async function traceRedirectChain(startUrl, maxHops = 5) {
         method: 'GET',
         redirect: 'manual',
         signal: controller.signal,
-        headers: { 'User-Agent': 'X-Radar-Consumer-Scanner/1.0' },
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; X-Radar-Consumer/1.0)' },
       });
       clearTimeout(timer);
-      // Cancel body immediately; never download full payloads
       await res.body?.cancel().catch(() => {});
 
       hops.push({ url: currentUrl, status: res.status });
@@ -166,7 +165,7 @@ async function traceRedirectChain(startUrl, maxHops = 5) {
 export async function inspectLiveNetwork(rawUrl, options = { liveLookup: true }) {
   const parsed = parseUrlSafely(rawUrl);
   if (!parsed || !options.liveLookup) {
-    return { performed: false, findings: [], dns: null, tls: null, rdap: null, redirects: [] };
+    return { performed: false, findings: [], dns: null, tls: null, rdap: null, redirects: [], finalUrl: null };
   }
 
   const hostname = parsed.hostname.toLowerCase();
@@ -182,16 +181,30 @@ export async function inspectLiveNetwork(rawUrl, options = { liveLookup: true })
       tls: null,
       rdap: null,
       redirects: [],
+      finalUrl: null,
     };
   }
 
+  const hasResolvableIp = Array.isArray(dnsCheck.addresses) && dnsCheck.addresses.length > 0;
+
   const [tlsInfo, rdapInfo, redirects] = await Promise.all([
-    inspectTlsCertificate(hostname),
-    lookupRdapDomainAge(registrableDomain),
-    traceRedirectChain(parsed.href),
+    hasResolvableIp ? inspectTlsCertificate(hostname) : Promise.resolve({ available: false, reason: 'DNS did not resolve' }),
+    net.isIP(hostname) ? Promise.resolve({ available: false, reason: 'N/A (Raw IP)' }) : lookupRdapDomainAge(registrableDomain),
+    hasResolvableIp ? traceRedirectChain(parsed.href) : Promise.resolve([]),
   ]);
 
   const findings = [];
+
+  if (!hasResolvableIp && dnsCheck.dnsError) {
+    findings.push({
+      id: 'DNS_UNRESOLVED',
+      category: 'Infrastructure',
+      severity: 'medium',
+      points: 1.0,
+      title: 'Domain Failed DNS Resolution',
+      detail: `Domain "${hostname}" could not be resolved (${dnsCheck.dnsError}). It may be invalid, unconfigured, or already taken down.`,
+    });
+  }
 
   if (rdapInfo?.available && rdapInfo.ageDays < 30) {
     findings.push({
@@ -245,6 +258,9 @@ export async function inspectLiveNetwork(rawUrl, options = { liveLookup: true })
     });
   }
 
+  const lastHop = redirects[redirects.length - 1];
+  const finalUrl = lastHop && lastHop.status !== 'BLOCKED' && lastHop.status !== 'UNREACHABLE' ? lastHop.url : null;
+
   return {
     performed: true,
     findings,
@@ -252,5 +268,6 @@ export async function inspectLiveNetwork(rawUrl, options = { liveLookup: true })
     tls: tlsInfo,
     rdap: rdapInfo,
     redirects,
+    finalUrl,
   };
 }

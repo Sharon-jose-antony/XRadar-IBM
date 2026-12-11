@@ -40,7 +40,7 @@ User (URL / SMS / WhatsApp Text)
 Requires **Node.js 20+** (built and verified on Node.js 24).
 
 ```bash
-# 1. Run automated unit & API tests
+# 1. Run automated unit & API tests (14 tests)
 npm test
 
 # 2. Start the web app
@@ -48,6 +48,8 @@ npm start
 ```
 
 Then open **http://127.0.0.1:3000** in your browser.
+
+Full architecture, detection rules, scoring matrix, API reference, and Vercel deployment guide: [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md).
 
 ---
 

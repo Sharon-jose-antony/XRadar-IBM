@@ -207,3 +207,64 @@ test('Vercel serverless handler supports pre-parsed req.body and query path fall
   assert.equal(analyze.status, 200);
   assert.equal(analyze.json.verdict.level, 'CRITICAL');
 });
+
+test('avoids false positives on legitimate external domains similar to short keywords', async () => {
+  for (const url of ['https://mail.com', 'https://email.com', 'https://zoho.com', 'https://apply.com', 'https://github.com/login']) {
+    const result = await runThreatAnalysis({ url, message: '', liveLookup: false });
+    assert.equal(result.verdict.level, 'LOW', `Expected LOW for ${url}, got ${result.verdict.level}`);
+  }
+});
+
+test('detects generic account-limitation phishing and HTTP auth path without preset brand', async () => {
+  const result = await runThreatAnalysis({
+    url: 'http://verify-login-portal.com/kyc',
+    message: 'Dear customer, your account has been limited. Verify your details immediately.',
+    liveLookup: false,
+  });
+
+  assert.ok(['HIGH', 'CRITICAL'].includes(result.verdict.level));
+  assert.ok(result.findings.some((f) => f.id === 'SE_ARTIFICIAL_URGENCY'));
+  assert.ok(result.findings.some((f) => f.id === 'SE_CREDENTIAL_KYC_HARVEST'));
+  assert.ok(result.findings.some((f) => f.id === 'SUSPICIOUS_AUTH_PATH'));
+});
+
+test('extracts IPv4 URLs from SMS while ignoring email addresses, and detects malicious second URL', async () => {
+  const urls = extractUrlsFromText('Email help@sbi.co.in or visit http://45.33.32.156/login');
+  assert.equal(urls.length, 1);
+  assert.equal(urls[0].url.hostname, '45.33.32.156');
+
+  const multi = await runThreatAnalysis({
+    url: '',
+    message: 'Official site https://sbi.co.in or verify urgently at http://sbi-verify-now.xyz/otp',
+    liveLookup: false,
+  });
+  assert.equal(multi.verdict.level, 'CRITICAL');
+  assert.ok(multi.findings.some((f) => f.id === 'BRAND_IMPERSONATION_DOMAIN'));
+});
+
+test('detects WhatsApp APK malware lure, Netflix billing scam, and abused Google Form phishing', async () => {
+  const apkScan = await runThreatAnalysis({
+    url: 'https://rto-challan-pay.xyz/E-Challan.apk',
+    message: 'Traffic challan pending! Download E-Challan.apk and install app immediately.',
+    liveLookup: false,
+  });
+  assert.equal(apkScan.verdict.level, 'CRITICAL');
+  assert.ok(apkScan.findings.some((f) => f.id === 'MALWARE_DOWNLOAD_LINK'));
+  assert.ok(apkScan.findings.some((f) => f.id === 'SE_MALWARE_APK_LURE'));
+
+  const netflixScan = await runThreatAnalysis({
+    url: 'https://netflx-billing-check.top/update',
+    message: 'Your Netflix subscription is suspended. Verify your billing details today.',
+    liveLookup: false,
+  });
+  assert.equal(netflixScan.verdict.level, 'CRITICAL');
+  assert.equal(netflixScan.summarySignals.matchedBrand, 'Netflix');
+
+  const formPhish = await runThreatAnalysis({
+    url: 'https://docs.google.com/forms/d/e/fake123/viewform',
+    message: 'URGENT: Your Apple ID is locked. Submit your password and OTP.',
+    liveLookup: false,
+  });
+  assert.equal(formPhish.verdict.level, 'CRITICAL');
+  assert.ok(formPhish.findings.some((f) => f.id === 'BRAND_DOMAIN_MISMATCH'));
+});

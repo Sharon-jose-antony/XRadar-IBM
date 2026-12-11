@@ -57,19 +57,38 @@ export async function runThreatAnalysis({ url = '', message = '', liveLookup = t
   }
 
   const extractedUrls = extractUrlsFromText(trimmedMsg);
-  const primaryUrl = trimmedUrl || (extractedUrls[0]?.raw ?? '');
+  const candidateRaws = [];
+  if (trimmedUrl) candidateRaws.push(trimmedUrl);
+  for (const item of extractedUrls) {
+    if (candidateRaws.length >= 5) break;
+    if (!candidateRaws.some((existing) => existing.toLowerCase() === item.raw.toLowerCase())) {
+      candidateRaws.push(item.raw);
+    }
+  }
 
-  const urlAnalysis = primaryUrl
-    ? analyzeUrlStructure(primaryUrl, trimmedMsg)
-    : {
-        valid: false,
-        findings: [],
-        hostname: null,
-        registrableDomain: null,
-        isShortener: false,
-        matchedBrand: null,
-        isOfficialBrandDomain: false,
-      };
+  const urlAnalyses = candidateRaws
+    .map((raw) => analyzeUrlStructure(raw, trimmedMsg))
+    .filter((res) => res.valid);
+
+  // Pick the highest-risk URL as primary if user didn't supply one, or keep explicit URL unless message hides a worse one
+  let urlAnalysis = urlAnalyses[0] || {
+    valid: false,
+    findings: [],
+    hostname: null,
+    registrableDomain: null,
+    isShortener: false,
+    isAbusedHosting: false,
+    matchedBrand: null,
+    isOfficialBrandDomain: false,
+  };
+
+  if (!trimmedUrl && urlAnalyses.length > 1) {
+    urlAnalysis = [...urlAnalyses].sort((a, b) => {
+      const sumA = a.findings.reduce((s, f) => s + f.points, 0);
+      const sumB = b.findings.reduce((s, f) => s + f.points, 0);
+      return sumB - sumA;
+    })[0];
+  }
 
   const nlpAnalysis = analyzeScamLanguage(trimmedMsg);
 
@@ -80,14 +99,36 @@ export async function runThreatAnalysis({ url = '', message = '', liveLookup = t
     tls: null,
     rdap: null,
     redirects: [],
+    finalUrl: null,
   };
 
   if (urlAnalysis.valid && liveLookup) {
     networkAnalysis = await inspectLiveNetwork(urlAnalysis.href, { liveLookup: true });
   }
 
+  // Re-analyze resolved redirect destination if it landed on a different host (e.g. bit.ly -> evil.xyz)
+  let redirectTargetAnalysis = null;
+  if (networkAnalysis.finalUrl && urlAnalysis.valid) {
+    const destCheck = analyzeUrlStructure(networkAnalysis.finalUrl, trimmedMsg);
+    if (destCheck.valid && destCheck.hostname !== urlAnalysis.hostname) {
+      redirectTargetAnalysis = destCheck;
+    }
+  }
+
+  const secondaryUrlFindings = urlAnalyses.flatMap((ua) => ua.findings);
+  const redirectFindings = (redirectTargetAnalysis?.findings || []).map((f) => ({
+    ...f,
+    id: `REDIRECT_${f.id}`,
+    title: `[Redirect Target] ${f.title}`,
+  }));
+
   // Merge findings and deduplicate by ID
-  const allFindings = [...urlAnalysis.findings, ...nlpAnalysis.findings, ...networkAnalysis.findings];
+  const allFindings = [
+    ...secondaryUrlFindings,
+    ...redirectFindings,
+    ...nlpAnalysis.findings,
+    ...networkAnalysis.findings,
+  ];
   const uniqueMap = new Map();
   for (const f of allFindings) {
     if (!uniqueMap.has(f.id)) uniqueMap.set(f.id, f);
@@ -96,13 +137,32 @@ export async function runThreatAnalysis({ url = '', message = '', liveLookup = t
 
   let rawScore = findings.reduce((sum, item) => sum + item.points, 0);
 
-  // Official verified domain with zero social-engineering flags gets a clean baseline
-  if (urlAnalysis.isOfficialBrandDomain && nlpAnalysis.findings.length === 0 && networkAnalysis.findings.length === 0) {
+  const allUrlsOfficial = urlAnalyses.length > 0 && urlAnalyses.every((u) => u.isOfficialBrandDomain);
+  const noBrandMismatch = !findings.some((f) => f.id === 'BRAND_DOMAIN_MISMATCH');
+
+  // Official verified domain with zero social-engineering, brand-mismatch, or network flags gets a clean baseline
+  if (allUrlsOfficial && noBrandMismatch && nlpAnalysis.findings.length === 0 && networkAnalysis.findings.length === 0) {
     rawScore = Math.min(rawScore, 0.5);
+  }
+
+  // Shortener that cleanly redirects to an official brand domain with no NLP/network flags stays LOW
+  if (
+    urlAnalysis.isShortener &&
+    redirectTargetAnalysis?.isOfficialBrandDomain &&
+    redirectFindings.length === 0 &&
+    nlpAnalysis.findings.length === 0 &&
+    networkAnalysis.findings.length === 0
+  ) {
+    rawScore = Math.min(rawScore, 1.5);
   }
 
   const score = Number(Math.min(10, Math.max(0, rawScore)).toFixed(1));
   const verdict = classifyRisk(score);
+
+  const effectiveBrand =
+    urlAnalyses.find((u) => !u.isOfficialBrandDomain && u.matchedBrand)?.matchedBrand ||
+    redirectTargetAnalysis?.matchedBrand ||
+    urlAnalysis.matchedBrand;
 
   const targetDisplay = urlAnalysis.valid
     ? urlAnalysis.hostname
@@ -111,8 +171,9 @@ export async function runThreatAnalysis({ url = '', message = '', liveLookup = t
   const summarySignals = {
     urlAnalyzed: urlAnalysis.valid ? urlAnalysis.href : null,
     registrableDomain: urlAnalysis.registrableDomain,
-    matchedBrand: urlAnalysis.matchedBrand,
-    isOfficialBrandDomain: urlAnalysis.isOfficialBrandDomain,
+    finalDestination: redirectTargetAnalysis?.href || networkAnalysis.finalUrl || null,
+    matchedBrand: effectiveBrand,
+    isOfficialBrandDomain: allUrlsOfficial && noBrandMismatch,
     extractedUrls: extractedUrls.map((u) => u.raw),
     phoneNumbers: nlpAnalysis.phoneNumbers,
     mitreTactics: nlpAnalysis.matchedTactics,
@@ -137,7 +198,7 @@ export async function runThreatAnalysis({ url = '', message = '', liveLookup = t
       verdict,
       targetDisplay,
       findings,
-      matchedBrand: urlAnalysis.matchedBrand,
+      matchedBrand: effectiveBrand,
     }),
   };
 }
