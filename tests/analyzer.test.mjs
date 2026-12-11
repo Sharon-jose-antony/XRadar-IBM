@@ -6,6 +6,7 @@ import { inspectLiveNetwork, isPrivateOrLocalIp } from '../src/analyzer/networkI
 import { DEMO_PRESETS } from '../src/analyzer/presets.mjs';
 import { runThreatAnalysis } from '../src/analyzer/riskScorer.mjs';
 import { createAppServer } from '../src/server.mjs';
+import vercelHandler from '../api/[...path].mjs';
 
 function invokeServer(server, { method = 'GET', url = '/', body = null }) {
   return new Promise((resolve, reject) => {
@@ -161,4 +162,48 @@ test('HTTP server serves UI, presets, analyzes threats, updates history, and blo
 
   const traversalRes = await invokeServer(server, { url: '/../package.json' });
   assert.notEqual(traversalRes.status, 200);
+});
+
+test('Vercel serverless handler supports pre-parsed req.body and query path fallback', async () => {
+  const invokeVercel = ({ method = 'GET', url = '/api/health', query = {}, body = undefined }) =>
+    new Promise((resolve) => {
+      const req = new PassThrough();
+      req.method = method;
+      req.url = url;
+      req.headers = { host: 'xradar.vercel.app' };
+      req.query = query;
+      if (body !== undefined) req.body = body;
+
+      const chunks = [];
+      const res = {
+        statusCode: 200,
+        headers: {},
+        writeHead(status, headers = {}) {
+          this.statusCode = status;
+          this.headers = headers;
+        },
+        end(data) {
+          if (data) chunks.push(Buffer.isBuffer(data) ? data : Buffer.from(String(data)));
+          resolve({ status: this.statusCode, json: JSON.parse(Buffer.concat(chunks).toString('utf8')) });
+        },
+      };
+      vercelHandler(req, res);
+    });
+
+  const health = await invokeVercel({ url: '/api/health' });
+  assert.equal(health.status, 200);
+  assert.equal(health.json.status, 'ok');
+
+  const analyze = await invokeVercel({
+    method: 'POST',
+    url: '/api/[...path]',
+    query: { path: ['analyze'] },
+    body: {
+      url: 'http://sbi-kyc-help.xyz/login',
+      message: 'Urgent: update KYC now',
+      liveLookup: false,
+    },
+  });
+  assert.equal(analyze.status, 200);
+  assert.equal(analyze.json.verdict.level, 'CRITICAL');
 });
