@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>X-Radar Consumer | Everyday Threat Intelligence</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-badge">X-RADAR</span>
+          <div>
+            <h1>X-Radar Consumer</h1>
+            <p class="subtitle">Everyday Scam &amp; Brand-Impersonation Advisor &middot; Inspired by IBM X-Force</p>
+          </div>
+        </div>
+        <div class="pill-tag">IBM SkillsBuild &middot; Cyber Agile Mini-Project</div>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="card input-card">
+        <div class="section-head">
+          <h2>1. Check a Suspicious Link, SMS, or WhatsApp Message</h2>
+          <span class="hint">Paste a link, message, or try a 1-click everyday preset below</span>
+        </div>
+
+        <div id="presets-bar" class="presets-bar" aria-label="Everyday demo presets"></div>
+
+        <form id="analyze-form" class="analyze-form">
+          <div class="field">
+            <label for="url-input">Suspicious URL (optional if link is inside the message)</label>
+            <input
+              id="url-input"
+              type="text"
+              placeholder="e.g. http://sbi-kyc-update-alert.xyz/verify"
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="field">
+            <label for="message-input">SMS / WhatsApp / Email Text</label>
+            <textarea
+              id="message-input"
+              rows="4"
+              placeholder="Paste the full message here (e.g. 'URGENT: Your bank KYC is suspended today...')"
+            ></textarea>
+          </div>
+
+          <div class="form-footer">
+            <label class="checkbox-label">
+              <input id="live-lookup-toggle" type="checkbox" checked />
+              <span>Run live network check (RDAP Domain Age, TLS Cert, Redirect Hops)</span>
+            </label>
+
+            <div class="actions">
+              <button type="button" id="clear-btn" class="btn btn-ghost">Clear</button>
+              <button type="submit" id="scan-btn" class="btn btn-primary">Analyze Threat</button>
+            </div>
+          </div>
+        </form>
+        <p id="error-banner" class="error-banner hidden" role="alert"></p>
+      </section>
+
+      <section id="results-section" class="results-section hidden" aria-live="polite">
+        <div class="grid-two">
+          <div class="card verdict-card">
+            <div class="score-wrap">
+              <div id="score-ring" class="score-ring">
+                <span id="score-value">0.0</span>
+                <small>/ 10</small>
+              </div>
+              <div>
+                <span id="verdict-badge" class="verdict-badge">LOW</span>
+                <h2 id="verdict-title">Looks Legitimate</h2>
+                <p id="verdict-action" class="verdict-action"></p>
+              </div>
+            </div>
+
+            <div class="meta-strip">
+              <div class="meta-item">
+                <span>Target Brand</span>
+                <strong id="meta-brand">&mdash;</strong>
+              </div>
+              <div class="meta-item">
+                <span>Real Domain</span>
+                <strong id="meta-domain">&mdash;</strong>
+              </div>
+              <div class="meta-item">
+                <span>Domain Age</span>
+                <strong id="meta-age">&mdash;</strong>
+              </div>
+              <div class="meta-item">
+                <span>TLS / HTTPS</span>
+                <strong id="meta-tls">&mdash;</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="card family-card">
+            <div class="section-head">
+              <h3>Family Scam Warning Card</h3>
+              <span class="hint">Shareable on WhatsApp / SMS</span>
+            </div>
+            <pre id="family-alert-text" class="family-preview"></pre>
+            <div class="card-buttons">
+              <button type="button" id="copy-alert-btn" class="btn btn-secondary">Copy Warning</button>
+              <button type="button" id="download-report-btn" class="btn btn-ghost">Download JSON Report</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-two">
+          <div class="card">
+            <div class="section-head">
+              <h3>Explainable Threat Evidence</h3>
+              <span id="findings-count" class="hint">0 indicators</span>
+            </div>
+            <div id="findings-list" class="findings-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="section-head">
+              <h3>Infrastructure &amp; Redirect Trace</h3>
+              <span class="hint">Zero-execution safe probe</span>
+            </div>
+            <div id="network-details" class="network-details"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card history-card">
+        <div class="section-head">
+          <h3>Recent Session Threat Feed</h3>
+          <span class="hint">Last 10 checks in this session</span>
+        </div>
+        <div id="history-list" class="history-list">
+          <p class="empty-note">No scans run yet. Pick a preset or paste a link above to begin.</p>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
