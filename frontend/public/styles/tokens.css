@@ -1,0 +1,16 @@
+:root {
+  --bg: #121417;
+  --surface: #1b1f24;
+  --surface-alt: #232830;
+  --border: #323944;
+  --text: #f4f4f4;
+  --muted: #a8b0bc;
+  --ibm-blue: #0f62fe;
+  --ibm-blue-hover: #0353e9;
+  --critical: #fa4d56;
+  --high: #ff832b;
+  --medium: #f1c21b;
+  --safe: #42be65;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}

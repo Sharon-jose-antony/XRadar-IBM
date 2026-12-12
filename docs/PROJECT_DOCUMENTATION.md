@@ -20,39 +20,51 @@ Enterprise threat-intelligence platforms like **IBM X-Force** analyze phishing d
 ## 2. System Architecture & File Map
 
 ```text
-User Input (URL and/or SMS / WhatsApp / Email Text)
+Frontend (frontend/) — Static Web UI (Port 3000)
+  ├── frontend/server.mjs                   # Dedicated static server & /runtime-config.js injector
+  └── frontend/public/
+        ├── index.html, runtime-config.js   # Entrypoint & same-origin fallback config
+        ├── styles/                         # tokens.css, layout.css, components.css, main.css
+        └── src/
+              ├── main.js, config.js        # App bootstrap & API base URL resolver
+              ├── api/threatApi.js          # REST client (/api/presets, /api/history, /api/analyze)
+              ├── state/store.js            # UI session state
+              ├── components/               # presetsBar, verdictCard, familyAlertCard, findingsPanel, networkPanel, historyPanel
+              └── utils/dom.js              # DOM creation & visibility helpers
         │
-        ▼
-  POST /api/analyze (src/apiHandler.mjs ◄── src/server.mjs & api/[...path].mjs)
-        ├──► 1. URL Extraction & Brand/Obfuscation Detector (src/analyzer/brandDetector.mjs)
-        │       ├─ Multi-URL extraction (IPv4, IDN, @-tricks; excludes email addresses)
-        │       ├─ Obfuscation, risky TLDs, malware extensions (.apk/.exe), auth paths
-        │       └─ 30 protected brands: official allowlist, impersonation, Levenshtein + homoglyph typosquatting
-        ├──► 2. Social Engineering NLP Classifier (src/analyzer/scamNlp.mjs)
-        │       ├─ 7 MITRE ATT&CK / X-Force scam rules (urgency, KYC/OTP, fee bait, fake support, utility/challan, job/crypto, APK)
-        │       └─ Callback phone number extraction
-        ├──► 3. Zero-Execution Network Inspector (src/analyzer/networkInspector.mjs)
-        │       ├─ SSRF guard (blocks localhost, .local, loopback, private IPv4/IPv6 before & after DNS)
-        │       ├─ DNS resolution, TLS certificate inspection (port 443), RDAP domain age (rdap.org)
-        │       └─ Manual redirect trace (up to 5 hops; cancels response bodies immediately)
-        └──► 4. Risk Scorer & Redirect Re-Analyzer (src/analyzer/riskScorer.mjs)
-                ├─ Re-analyzes final redirect destination if different from initial host
-                ├─ Deduplicates findings, computes 0.0–10.0 score & verdict band
-                └─ Builds Family Scam Warning Card & summary signals
+        ▼  HTTP / CORS (POST /api/analyze, GET /api/presets, GET /api/history)
+Backend (backend/) — Threat Intelligence REST API (Port 4000)
+  ├── backend/src/server.mjs                # Dedicated HTTP API server (no static files)
+  ├── backend/src/app.mjs                   # Shared /api/* router & CORS preflight (used by server.mjs & api/[...path].mjs)
+  ├── backend/src/config/constants.mjs      # Ports, CORS origin, payload size & history limits
+  ├── backend/src/utils/http.mjs            # CORS headers, sendJson, sendPreflight, readJsonBody
+  ├── backend/src/controllers/analyzeController.mjs
+  └── backend/src/services/
+        ├── historyStore.mjs                # Bounded in-memory scan history
+        └── analyzer/
+              ├── brandDetector.mjs         # URL extraction, typosquatting, homoglyph & 30-brand checks
+              ├── scamNlp.mjs               # 7 MITRE ATT&CK / X-Force scam rules & phone extraction
+              ├── networkInspector.mjs      # SSRF-guarded DNS, TLS, RDAP & redirect trace
+              ├── riskScorer.mjs            # Multi-URL scoring, redirect re-analysis & warning card
+              └── presets.mjs               # 5 built-in consumer scam & safe-reference presets
 ```
 
-| File | Responsibility |
+| File / Directory | Responsibility |
 | :--- | :--- |
-| `src/server.mjs` | Zero-dependency Node.js HTTP server & static file host (`public/`) with path-traversal protection |
-| `src/apiHandler.mjs` | Shared `/api/*` request router (`health`, `presets`, `history`, `analyze`) supporting both `node:http` streams and Vercel pre-parsed `req.body` |
-| `api/[...path].mjs` | Vercel Serverless Function catch-all entry point for `/api/*` |
-| `src/analyzer/brandDetector.mjs` | URL parsing/extraction, registrable domain resolver, homoglyph/leet normalization, Levenshtein typosquatting, and 30 protected brand checks |
-| `src/analyzer/scamNlp.mjs` | Regex-based social engineering TTP classifier and callback phone extractor |
-| `src/analyzer/networkInspector.mjs` | SSRF-guarded live DNS, TLS, RDAP, and zero-execution HTTP redirect tracer |
-| `src/analyzer/riskScorer.mjs` | Multi-URL aggregation, redirect-destination re-analysis, score capping, verdict classification, and warning card builder |
-| `src/analyzer/presets.mjs` | 5 built-in 1-click consumer scam and safe-reference demo presets |
-| `public/index.html`, `public/app.js`, `public/styles.css` | Dark IBM-inspired interactive UI, evidence cards, network/RDAP/TLS/redirect panel, clipboard copy, JSON export, and session feed |
-| `tests/analyzer.test.mjs` | Automated unit and integration tests using `node:test` (14 test cases) |
+| `backend/src/server.mjs` | Dedicated backend REST API server (`127.0.0.1:4000` by default; serves `/api/*` only) |
+| `backend/src/app.mjs` | Shared `/api/*` router (`health`, `presets`, `history`, `analyze`) with CORS preflight support |
+| `backend/src/config/constants.mjs` | Runtime ports, host, CORS origin, max payload bytes, and history limit |
+| `backend/src/controllers/analyzeController.mjs` | Request validation, error mapping (`400`/`413`/`500`), and response handling |
+| `backend/src/services/historyStore.mjs` | Bounded in-memory recent scan feed store |
+| `backend/src/services/analyzer/*` | Core detection engine (`brandDetector`, `scamNlp`, `networkInspector`, `riskScorer`, `presets`) |
+| `backend/src/utils/http.mjs` | CORS helpers, JSON responder, and `node:http` + Vercel body parser |
+| `api/[...path].mjs` | Vercel Serverless Function catch-all entry point delegating to `backend/src/app.mjs` |
+| `frontend/server.mjs` | Dedicated static frontend server (`127.0.0.1:3000` by default) with traversal protection & `/runtime-config.js` |
+| `frontend/public/src/*` | Modular ES-module UI (`api/`, `state/`, `components/`, `utils/`, `main.js`, `config.js`) |
+| `frontend/public/styles/*` | Split CSS layers (`tokens.css`, `layout.css`, `components.css`, `main.css`) |
+| `scripts/dev.mjs` | Concurrent launcher running backend (`:4000`) and frontend (`:3000`) together |
+| `vercel.json` | Vercel deployment config serving `frontend/public` alongside `api/[...path].mjs` |
+| `tests/*.test.mjs` | Automated unit & integration tests across `analyzer.test.mjs`, `backend.test.mjs`, and `frontend.test.mjs` |
 
 ---
 
@@ -139,14 +151,18 @@ All network operations enforce a `5000 ms` timeout and **never render or execute
 Requires **Node.js 20+** with zero external npm dependencies:
 
 ```bash
-# Run all 14 automated unit & integration tests
+# Run all automated unit & integration tests (analyzer, backend, frontend)
 npm test
 
-# Start the local web server at http://127.0.0.1:3000
+# Start both separated Backend (4000) and Frontend (3000) servers
 npm start
+
+# Or run each service independently:
+npm run start:backend
+npm run start:frontend
 ```
 
 ### Vercel Deployment
-The repository is ready for Vercel (`public/` serves static UI assets, and `api/[...path].mjs` handles all `/api/*` serverless routes on Node.js 20+):
+The repository is ready for Vercel (`vercel.json` points static output to `frontend/public/`, and `api/[...path].mjs` handles all `/api/*` serverless routes via `backend/src/app.mjs` on Node.js 20+):
 1. Import the GitHub repository (`Sharon-jose-antony/XRadar-IBM`) at https://vercel.com/new and click **Deploy**, or
 2. Run `npx vercel login` followed by `npx vercel --prod --yes`.

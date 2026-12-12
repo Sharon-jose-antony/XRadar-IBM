@@ -1,4 +1,4 @@
-import { createApiHandler, sendJson } from '../src/apiHandler.mjs';
+import { createApiHandler, sendJson } from '../backend/src/app.mjs';
 
 const handleApi = createApiHandler();
 

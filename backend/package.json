@@ -1,0 +1,13 @@
+{
+  "name": "x-radar-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "X-Radar Consumer Threat Intelligence API Server",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

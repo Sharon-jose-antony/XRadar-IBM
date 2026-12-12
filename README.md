@@ -19,18 +19,23 @@ X-Radar Consumer brings enterprise threat-intelligence techniques (domain spoofi
 ## Architecture
 
 ```text
-User (URL / SMS / WhatsApp Text)
-        │
-        ▼
-  POST /api/analyze (src/server.mjs)
-        ├──► Brand & URL Detector (src/analyzer/brandDetector.mjs)
-        │       └─ Official domain check, subdomain nesting, typosquatting, homoglyphs, risky TLDs
-        ├──► Social Engineering Classifier (src/analyzer/scamNlp.mjs)
-        │       └─ Urgency, KYC/OTP harvesting, advance-fee bait, fake helpline numbers
-        ├──► Live Network Inspector (src/analyzer/networkInspector.mjs)
-        │       └─ SSRF guard -> DNS lookup, TLS cert inspection, RDAP age, redirect trace
-        └──► Risk Scorer & Alert Builder (src/analyzer/riskScorer.mjs)
-                └─ 0–10 Threat Score + Explainable Evidence + Family Warning Card
+Frontend (http://127.0.0.1:3000 — frontend/)
+  ├── frontend/server.mjs (Static server + runtime-config.js)
+  └── frontend/public/
+        ├── index.html, styles/ (tokens, layout, components)
+        └── src/ (api/, state/, components/, utils/, main.js)
+                │
+                ▼  REST + CORS
+Backend API (http://127.0.0.1:4000 — backend/)
+  ├── backend/src/server.mjs & app.mjs (CORS + /api/* router)
+  ├── backend/src/controllers/analyzeController.mjs
+  └── backend/src/services/
+        ├── historyStore.mjs
+        └── analyzer/
+              ├── brandDetector.mjs    (Official allowlist, typosquatting, homoglyphs, risky TLDs)
+              ├── scamNlp.mjs          (Urgency, KYC/OTP harvesting, advance-fee bait, fake helplines)
+              ├── networkInspector.mjs (SSRF guard -> DNS, TLS cert, RDAP age, redirect trace)
+              └── riskScorer.mjs       (0–10 Threat Score + Explainable Evidence + Family Warning Card)
 ```
 
 ---
@@ -40,11 +45,15 @@ User (URL / SMS / WhatsApp Text)
 Requires **Node.js 20+** (built and verified on Node.js 24).
 
 ```bash
-# 1. Run automated unit & API tests (14 tests)
+# 1. Run automated unit & integration tests (backend, frontend, analyzer)
 npm test
 
-# 2. Start the web app
+# 2. Start both separated Backend (4000) and Frontend (3000) servers
 npm start
+
+# Or run each service independently in separate terminals:
+npm run start:backend   # http://127.0.0.1:4000
+npm run start:frontend  # http://127.0.0.1:3000
 ```
 
 Then open **http://127.0.0.1:3000** in your browser.
